@@ -180,9 +180,9 @@ class PlaylistManager(
         var currentIndex = playlistUris.indexOf(currentUri)
         if (currentIndex == -1) currentIndex = 0
 
-        // Determine the sequence. If SHUFFLE, use shuffle map. Otherwise, use linear.
-        // This allows ONE_SHOT and LOOP to behave like LOOP_ALL when manually skipped.
-        val sequenceOrder = if (playbackMode == PlaybackMode.SHUFFLE) {
+        // Determine the sequence. If SHUFFLE or SHUFFLE_ON_WAKE, use shuffle map. Otherwise, use linear.
+        // This allows ONE_SHOT, LOOP, and LOOP_ON_WAKE to advance linearly.
+        val sequenceOrder = if (playbackMode.isShuffleMode) {
             getShuffleOrder(playlistUris.size)
         } else {
             (0 until playlistUris.size).toList()
@@ -193,12 +193,12 @@ class PlaylistManager(
 
         if (nextPositionInSequence >= playlistUris.size) {
             // We reached the very end of the playlist sequence!
-            if (playbackMode == PlaybackMode.SHUFFLE) {
+            if (playbackMode.isShuffleMode) {
                 regenerateShuffleOrder(playlistUris.size)
                 val newOrder = getShuffleOrder(playlistUris.size)
                 return playlistUris[newOrder[0]]
             } else {
-                // Loop linear back to start (handles LOOP_ALL, LOOP, and ONE_SHOT skips)
+                // Loop linear back to start (handles LOOP_ALL, LOOP_ON_WAKE, LOOP, and ONE_SHOT skips)
                 return playlistUris[0]
             }
         }

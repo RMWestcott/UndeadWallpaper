@@ -42,6 +42,7 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
         private const val KEY_ANCHOR_VIDEO_URI = "anchor_video_uri"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_PLAYBACK_MODE = "playback_mode"
+        private const val KEY_PENDING_WAKE_SWITCH = "pending_wake_switch"
         private const val KEY_SCALING_MODE = "scaling_mode"
         private const val KEY_POSITION_X = "video_position_x"
         private const val KEY_POSITION_Y = "video_position_y"
@@ -392,6 +393,20 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
     fun setPlaybackMode(mode: PlaybackMode) {
         sharedPrefs.edit {
             putInt(KEY_PLAYBACK_MODE, mode.ordinal)
+        }
+    }
+
+    /**
+     * Tracks whether the wallpaper was hidden/unloaded and should advance to the next
+     * playlist video on the next load when a wake-switch playback mode is active.
+     */
+    fun isPendingWakeSwitch(): Boolean {
+        return sharedPrefs.getBoolean(KEY_PENDING_WAKE_SWITCH, false)
+    }
+
+    fun setPendingWakeSwitch(pending: Boolean) {
+        sharedPrefs.edit {
+            putBoolean(KEY_PENDING_WAKE_SWITCH, pending)
         }
     }
 

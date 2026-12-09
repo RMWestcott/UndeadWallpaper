@@ -25,8 +25,8 @@ object BufferPolicyCalculator {
         activeVideo: VideoSettings?,
         playlist: List<VideoSettings>
     ): BufferConfig {
-        // Mode 1: Single-video targets (LOOP, ONE_SHOT)
-        if (playbackMode == PlaybackMode.LOOP || playbackMode == PlaybackMode.ONE_SHOT) {
+        // Mode 1: Single-video targets (LOOP, ONE_SHOT, LOOP_ON_WAKE, SHUFFLE_ON_WAKE)
+        if (playbackMode == PlaybackMode.LOOP || playbackMode == PlaybackMode.ONE_SHOT || playbackMode.isWakeSwitchMode) {
             val target = activeVideo
             if (target == null) {
                 FileLogger.i(TAG, "[$playbackMode] Active video is null. Using default buffer config.")

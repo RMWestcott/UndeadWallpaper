@@ -188,4 +188,29 @@ class BufferPolicyCalculatorTest {
         val bitrate59 = BufferPolicyCalculator.estimateBitrateBps(truncatedNTSC)
         assertEquals(18_000_000L, bitrate59)
     }
+
+    @Test
+    fun compute_wakeSwitchModes_useSingleVideoProfile() {
+        val shortVideo = VideoSettings(
+            fileName = "short_loop.mp4",
+            durationMs = 4_000L,
+            expectedFileSize = 5_000_000L
+        )
+        val heavyVideo = VideoSettings(
+            fileName = "heavy.mp4",
+            durationMs = 30_000L,
+            expectedFileSize = 150_000_000L
+        )
+
+        for (mode in listOf(PlaybackMode.LOOP_ON_WAKE, PlaybackMode.SHUFFLE_ON_WAKE)) {
+            val config = BufferPolicyCalculator.compute(
+                playbackMode = mode,
+                activeVideo = shortVideo,
+                playlist = listOf(shortVideo, heavyVideo)
+            )
+            assertEquals(4_000, config.minBufferMs)
+            assertEquals(8_000, config.maxBufferMs)
+            assertEquals(500, config.bufferForPlaybackMs)
+        }
+    }
 }

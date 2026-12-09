@@ -302,6 +302,8 @@ class SettingsFragment : Fragment() {
                 PlaybackMode.ONE_SHOT -> binding.playbackModeGroup.check(binding.playbackModeOneshot.id)
                 PlaybackMode.LOOP_ALL -> binding.playbackModeGroup.check(binding.playbackModeLoopAll.id)
                 PlaybackMode.SHUFFLE -> binding.playbackModeGroup.check(binding.playbackModeShuffle.id)
+                PlaybackMode.LOOP_ON_WAKE -> binding.playbackModeGroup.check(binding.playbackModeLoopOnWake.id)
+                PlaybackMode.SHUFFLE_ON_WAKE -> binding.playbackModeGroup.check(binding.playbackModeShuffleOnWake.id)
             }
 
             // Start Time
@@ -420,6 +422,8 @@ class SettingsFragment : Fragment() {
         binding.playbackModeOneshot.preventDoubleInput()
         binding.playbackModeLoopAll.preventDoubleInput()
         binding.playbackModeShuffle.preventDoubleInput()
+        binding.playbackModeLoopOnWake.preventDoubleInput()
+        binding.playbackModeShuffleOnWake.preventDoubleInput()
         binding.playbackModeGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             // If nothing is selected, skip
             if (isUpdatingUi || checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
@@ -431,6 +435,8 @@ class SettingsFragment : Fragment() {
                 binding.playbackModeOneshot.id -> PlaybackMode.ONE_SHOT
                 binding.playbackModeLoopAll.id -> PlaybackMode.LOOP_ALL
                 binding.playbackModeShuffle.id -> PlaybackMode.SHUFFLE
+                binding.playbackModeLoopOnWake.id -> PlaybackMode.LOOP_ON_WAKE
+                binding.playbackModeShuffleOnWake.id -> PlaybackMode.SHUFFLE_ON_WAKE
                 else -> PlaybackMode.LOOP
             }
 

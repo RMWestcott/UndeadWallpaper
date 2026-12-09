@@ -184,7 +184,9 @@ class WallpaperPlayer(
                 volume = 0.0f
 
                 when (playbackMode) {
-                    PlaybackMode.LOOP -> {
+                    PlaybackMode.LOOP,
+                    PlaybackMode.LOOP_ON_WAKE,
+                    PlaybackMode.SHUFFLE_ON_WAKE -> {
                         repeatMode = Player.REPEAT_MODE_ONE
                         shuffleModeEnabled = false
                     }

@@ -11,6 +11,7 @@ import org.maocide.undeadwallpaper.model.StatusBarColor
 import org.maocide.undeadwallpaper.utils.FileLogger
 import org.maocide.undeadwallpaper.utils.HapticHelper
 
+import android.app.KeyguardManager
 import android.app.WallpaperColors
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -23,6 +24,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.os.UserManager
 import android.service.wallpaper.WallpaperService
 import android.view.Display
@@ -170,6 +173,12 @@ class UndeadWallpaperService : WallpaperService() {
 
         private var loadedVideoUriString = ""
         private var hasPlaybackCompleted = false
+
+        // Wake-switch transition tracking (avoids switching during lockscreen-to-homescreen unlock)
+        private var hiddenAtElapsedMs: Long = 0L
+        private var wasScreenOffSinceHidden: Boolean = false
+        private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
+        private val keyguardManager by lazy { getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager }
 
         private var renderer: GLVideoRenderer? = null
 
@@ -320,6 +329,7 @@ class UndeadWallpaperService : WallpaperService() {
                     when (event) {
                         is WallpaperEvent.VideoUriChanged -> {
                             FileLogger.i(TAG, "Event received: Video uri changed, full re-initialization requested.")
+                            prefs.setPendingWakeSwitch(false)
                             resetPlaybackTimeline()
                             processEvent(EngineEvent.InitializeRequested) // force Reinit
                             notifyColorsChanged()
@@ -327,6 +337,7 @@ class UndeadWallpaperService : WallpaperService() {
 
                         is WallpaperEvent.PlaybackModeChanged -> {
                             FileLogger.i(TAG, "Event received: Playback mode change, full re-initialization requested.")
+                            prefs.setPendingWakeSwitch(false)
                             resetPlaybackTimeline()
                             processEvent(EngineEvent.InitializeRequested) // force Reinit
                         }
@@ -392,10 +403,20 @@ class UndeadWallpaperService : WallpaperService() {
             }
         }
 
+        // Detects actual screen-off events so lockscreen timeouts still queue a wake-switch
+        private val screenOffReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF && !isPreview && currentPlaybackMode.isWakeSwitchMode) {
+                    wasScreenOffSinceHidden = true
+                    prefs.setPendingWakeSwitch(true)
+                }
+            }
+        }
+
         /**
          * Advances playlist to the next chunk of consecutive videos sharing visual settings.
          */
-        private fun skipNextVideo() {
+        private fun skipNextVideo(onlyIfDifferent: Boolean = false) {
             if (fsm.state !is EngineState.Ready) return
 
             serviceScope.launch {
@@ -403,6 +424,11 @@ class UndeadWallpaperService : WallpaperService() {
 
                 if (nextUriString == null) {
                     FileLogger.w(TAG, "Transition aborted: Next URI is null.")
+                    return@launch
+                }
+
+                if (onlyIfDifferent && nextUriString == loadedVideoUriString) {
+                    FileLogger.i(TAG, "Wake switch skipped: playlist has only one active video.")
                     return@launch
                 }
 
@@ -942,6 +968,11 @@ class UndeadWallpaperService : WallpaperService() {
             } catch (_: IllegalArgumentException) {
                 FileLogger.w(TAG, "Receiver was not registered, skipping unregister.")
             }
+            try {
+                unregisterReceiver(screenOffReceiver)
+            } catch (_: IllegalArgumentException) {
+                FileLogger.w(TAG, "ScreenOff receiver was not registered, skipping unregister.")
+            }
             serviceScope.cancel()
         }
 
@@ -957,7 +988,7 @@ class UndeadWallpaperService : WallpaperService() {
             if (visible) {
                 renderer?.setIsPreview(this.isPreview)
                 notifyColorsChanged()
-                val currentUriOnDisk = getMediaUri().toString()
+                val currentUriOnDisk = getMediaUri()?.toString() ?: ""
                 val isSurfaceDead = surfaceHolder?.surface?.isValid != true
                 var wasJustInitialized = false
 
@@ -967,6 +998,36 @@ class UndeadWallpaperService : WallpaperService() {
                 // We only force a restart if we are in Ready state and something is corrupted.
                 val forceRestart =
                     fsm.state is EngineState.Ready && (currentUriOnDisk != loadedVideoUriString || isSurfaceDead || isThreadDead)
+
+                val pendingSwitch = !isPreview && prefs.isPendingWakeSwitch()
+                if (pendingSwitch) {
+                    prefs.setPendingWakeSwitch(false)
+                    currentPlaybackMode = prefs.getPlaybackMode()
+                }
+                val wasHiddenTooBriefly = !wasScreenOffSinceHidden &&
+                    hiddenAtElapsedMs > 0L &&
+                    (SystemClock.elapsedRealtime() - hiddenAtElapsedMs) < 400L
+                wasScreenOffSinceHidden = false
+                hiddenAtElapsedMs = 0L
+                val willSwitchOnWake = pendingSwitch && currentPlaybackMode.isWakeSwitchMode && !wasHiddenTooBriefly
+
+                if (willSwitchOnWake && (fsm.state !is EngineState.Ready || forceRestart)) {
+                    serviceScope.launch {
+                        val baseUri = loadedVideoUriString.ifBlank { currentUriOnDisk }
+                        if (baseUri.isNotBlank()) {
+                            val nextUriString = playlistManager.getNextUri(baseUri, currentPlaybackMode)
+                            if (nextUriString != null && nextUriString != baseUri) {
+                                FileLogger.i(TAG, "Wake switch (cold/restart): advancing to $nextUriString")
+                                updateActiveVideoState(nextUriString)
+                                resetPlaybackTimeline()
+                            }
+                        }
+                        if (isVisible) {
+                            processEvent(EngineEvent.VisibilityChanged(isVisible = true, forceRestart = forceRestart))
+                        }
+                    }
+                    return
+                }
 
                 if (forceRestart) {
                     if (isThreadDead) {
@@ -988,7 +1049,7 @@ class UndeadWallpaperService : WallpaperService() {
 
                 // Handle Timeline
                 // We only apply timeline manipulations if the player wasn't just freshly initialized and engine is in Ready state.
-                if (!wasJustInitialized && fsm.state is EngineState.Ready) {
+                if (!wasJustInitialized && !willSwitchOnWake && fsm.state is EngineState.Ready) {
                     val startTimePref = prefs.getStartTime()
                     when (startTimePref) {
                         StartTime.RESUME -> {
@@ -1031,6 +1092,9 @@ class UndeadWallpaperService : WallpaperService() {
                         wallpaperPlayer.getPlayerInstance()?.let { playerInstance ->
                             playbackWatchdog.start(playerInstance, renderer) // Monitor for playback running
                         }
+                        if (willSwitchOnWake) {
+                            skipNextVideo(onlyIfDifferent = true)
+                        }
                     }
                 } catch (e: IllegalStateException) {
                     FileLogger.e(
@@ -1048,6 +1112,18 @@ class UndeadWallpaperService : WallpaperService() {
                     FileLogger.i(TAG, "Preview hidden. Releasing player to save decoders.")
                     processEvent(EngineEvent.ReleaseRequested)
                 } else { // It's the live wallpaper
+                    if (currentPlaybackMode.isWakeSwitchMode) {
+                        hiddenAtElapsedMs = SystemClock.elapsedRealtime()
+                        val screenOffNow = !powerManager.isInteractive
+                        if (screenOffNow) {
+                            wasScreenOffSinceHidden = true
+                        }
+                        // Only queue a wake-switch if the screen is off or we're leaving the unlocked
+                        // homescreen; avoid switching when unlocking from lockscreen -> homescreen.
+                        if (screenOffNow || !keyguardManager.isKeyguardLocked) {
+                            prefs.setPendingWakeSwitch(true)
+                        }
+                    }
                     // EXPLICIT CANCELLATION HOOK: Abort any pending async initialization!
                     if (playerSetupJob?.isActive == true) {
                         FileLogger.w(TAG, "Screen turned off while player was initializing. Aborting and releasing.")
@@ -1081,6 +1157,14 @@ class UndeadWallpaperService : WallpaperService() {
                 userUnlockReceiver,
                 intentFilter,
                 ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+
+            // OS-level Screen Off broadcast for wake-switch modes
+            ContextCompat.registerReceiver(
+                this@UndeadWallpaperService,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_EXPORTED
             )
         }
 

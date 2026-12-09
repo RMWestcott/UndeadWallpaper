@@ -48,6 +48,8 @@
     <string name="playback_mode_oneshot">One Shot</string>
     <string name="playback_mode_loop_all">Loop All</string>
     <string name="playback_mode_shuffle">Shuffle</string>
+    <string name="playback_mode_loop_on_wake">Loop on Wake</string>
+    <string name="playback_mode_shuffle_on_wake">Shuffle on Wake</string>
     <string name="scaling_mode">Scaling Mode</string>
     <string name="scaling_mode_fit">Fit</string>
     <string name="scaling_mode_fill">Fill</string>
